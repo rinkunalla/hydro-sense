@@ -160,13 +160,23 @@ function sentence(i: AlertItem): string {
   }
 }
 
-const WHAT_TO_CHECK = [
-  "What to check:",
-  "- The valve is open",
-  "- The pipe or filter is not blocked",
-  "- The pump is running",
-  "- The device has power and Wi-Fi",
-].join("\n");
+/** Checks that fit each problem; a batch lists those of every problem in it, once each. */
+const CHECKS: Record<AlertType, readonly string[]> = {
+  flow_none: ["The valve is open", "The pipe or filter is not blocked", "The pump is running"],
+  flow_low: ["The valve is fully open", "The pipe or filter is not blocked"],
+  offline: ["The device is switched on and has power", "The Wi-Fi is working"],
+  battery_low: ["The solar panel is clean and gets sunlight"],
+};
+
+function whatToCheck(list: readonly AlertItem[]): string {
+  const lines = new Set<string>();
+  for (const i of list) {
+    const checks =
+      i.type === "offline" && i.batteryEmpty ? CHECKS.battery_low : CHECKS[i.type];
+    for (const c of checks) lines.add(c);
+  }
+  return ["What to check:", ...[...lines].map((c) => `- ${c}`)].join("\n");
+}
 
 export function buildEmail(items: readonly AlertItem[]): { subject: string; text: string } {
   const list = byDevice(items);
@@ -181,7 +191,7 @@ export function buildEmail(items: readonly AlertItem[]): { subject: string; text
     ...(reminder ? ["Reminder:"] : []),
     ...lines,
     "",
-    WHAT_TO_CHECK,
+    whatToCheck(list),
     "",
     "Open the Hydro Sense app or website for live status.",
   ].join("\n");

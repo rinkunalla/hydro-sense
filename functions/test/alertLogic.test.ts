@@ -112,6 +112,33 @@ describe("decide", () => {
     expect(state.active).toBe(true);
   });
 
+  it("a device back briefly after the lock ended alerts again when it drops (2026-12-01)", () => {
+    const off = fault("offline");
+    const neutral: Condition = { kind: "neutral" };
+    const { sent } = run([
+      [T, off],
+      [T + 6 * H, off],
+      [T + 12 * H, off], // two reminders spent; locked until 18 h
+      [T + 6 * 24 * H, recovered], // back online days later, only for two minutes
+      [T + 6 * 24 * H + 1 * MIN, recovered],
+      [T + 6 * 24 * H + 2 * MIN, neutral], // silent, not yet 60 s
+      [T + 6 * 24 * H + 3 * MIN, off],
+    ]);
+    expect(sent).toEqual(["offline", "reminder:offline", "reminder:offline", "offline"]);
+  });
+
+  it("a flapping device inside the 6 h lock stays silent", () => {
+    const off = fault("offline");
+    const { sent } = run([
+      [T, off],
+      [T + 5 * MIN, recovered],
+      [T + 7 * MIN, off],
+      [T + 20 * MIN, recovered],
+      [T + 22 * MIN, off],
+    ]);
+    expect(sent).toEqual(["offline"]);
+  });
+
   it("escalates Low -> No once, and No -> Low sends nothing", () => {
     const { sent } = run([
       [T, fault("flow_low")],

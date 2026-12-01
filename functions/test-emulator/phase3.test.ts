@@ -300,6 +300,33 @@ describe("alerts", () => {
     expect(fake.emailSent).toHaveLength(1);
   });
 
+  it("alerts a new outage after the device was back only briefly (2026-12-01 field case)", async () => {
+    await seedStaff();
+    await seedDevice("D1", { nickname: "New dev", online: true, lastSeenMs: T0 - 61_000 });
+    await liveRef("D1").update({ heartbeatS: 20 });
+    await runMonitorPass(T0); // first alert
+    await runMonitorPass(T0 + 6 * H); // reminder 1
+    await runMonitorPass(T0 + 12 * H); // reminder 2, then silence
+    await runMonitorPass(T0 + 20 * H);
+    expect(allSms()).toHaveLength(3);
+
+    // Six days later it uploads for two minutes, then goes silent again.
+    const t = T0 + 6 * 24 * H;
+    for (const k of [0, 20, 40, 60, 80, 100]) {
+      await liveRef("D1").update({ online: true, lastSeen: t + k * S });
+      if (k === 40 || k === 100) await runMonitorPass(t + k * S + 5 * S);
+    }
+    await runMonitorPass(t + 135 * S); // 35 s silent: not yet (two 20 s heartbeats = 40 s)
+    expect(allSms(), JSON.stringify(allSms())).toHaveLength(3);
+    const m = await runMonitorPass(t + 150 * S); // 50 s silent: offline again
+    expect(m.flipped).toEqual(["D1"]);
+    expect(allSms().at(-1)).toBe("HydroSense: New dev is offline. Please check its power and Wi-Fi.");
+    const mail = fake.emailSent.at(-1)!;
+    expect(mail.subject).toBe("Hydro Sense alert: New dev - Offline");
+    expect(mail.text).toContain("- The Wi-Fi is working");
+    expect(mail.text).not.toMatch(/valve|pump/);
+  });
+
   it("does not alert an offline device before 40 s of silence", async () => {
     await seedStaff();
     await seedDevice("D1", { nickname: "Garden Line", online: false, lastSeenMs: T0 - 30_000 });

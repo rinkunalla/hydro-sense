@@ -112,6 +112,10 @@ export function decide(state: AlertState, cond: Condition, nowMs: number): Decis
 
     case "recovered": {
       if (!state.active) return keep;
+      // The last alert is over 6 h old, so a quick relapse cannot spam: the episode ends
+      // at once and the next fault is a new alert. Otherwise a device back for only a
+      // minute or two would merge a new outage into an old one whose reminders are spent.
+      if (!locked(state, nowMs)) return { send: null, next: EMPTY_STATE };
       const since = state.recoveredSinceMs ?? nowMs;
       if (nowMs - since >= RECOVERY_CONFIRM_S * S) return { send: null, next: EMPTY_STATE };
       return since === state.recoveredSinceMs

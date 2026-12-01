@@ -96,6 +96,25 @@ describe("email", () => {
     expect(mail.text).not.toMatch(/16\.0|120\.3|L\/min/);
   });
 
+  it("lists only the checks that fit the problem (2026-12-01)", () => {
+    const off = buildEmail([item({ type: "offline" })]).text;
+    expect(off).toContain("- The device is switched on and has power");
+    expect(off).not.toMatch(/valve|pump|pipe/);
+    const dry = buildEmail([item({ type: "flow_none" })]).text;
+    expect(dry).toContain("- The pump is running");
+    expect(dry).not.toMatch(/Wi-Fi/);
+    const empty = buildEmail([item({ type: "offline", batteryEmpty: true })]).text;
+    expect(empty).toContain("solar panel");
+    const both = buildEmail([
+      item({ deviceId: "A", type: "flow_none" }),
+      item({ deviceId: "B", nickname: "K", type: "offline" }),
+      item({ deviceId: "C", nickname: "L", type: "flow_none" }),
+    ]).text;
+    expect(both).toContain("- The pump is running");
+    expect(both).toContain("- The Wi-Fi is working");
+    expect(both.match(/The valve is open/g)).toHaveLength(1);
+  });
+
   it("batch subject and reminder prefix", () => {
     expect(
       buildEmail([item({ deviceId: "A" }), item({ deviceId: "B", nickname: "K" })]).subject,
