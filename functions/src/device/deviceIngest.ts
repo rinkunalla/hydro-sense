@@ -124,6 +124,7 @@ export async function ingest(
     ...series,
     [`live/${deviceId}`]: r.live,
     [`state/${deviceId}/recentVoltages`]: r.state.recentVoltages,
+    [`state/${deviceId}/recentVoltageTimes`]: r.state.recentVoltageTimes,
     [`state/${deviceId}/lastSampleAt`]: r.state.lastSampleAt,
     [`state/${deviceId}/gpsLat`]: r.state.gpsLat,
     [`state/${deviceId}/gpsLng`]: r.state.gpsLng,

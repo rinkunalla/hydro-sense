@@ -4,8 +4,10 @@ import {
   BATTERY_SERIES_CELLS,
   BATTERY_SMOOTH_SAMPLES,
   CHARGING_FULL_PER_CELL_V,
+  CHARGING_HOLD_FALL_PER_CELL_V,
+  CHARGING_MIN_SPAN_S,
   CHARGING_RISE_PER_CELL_V,
-  CHARGING_TREND_SAMPLES,
+  CHARGING_WINDOW_S,
   RECENT_VOLTAGES_CAP,
 } from "../config";
 
@@ -18,8 +20,28 @@ export function batteryPercent(packVoltage: number, cells = BATTERY_SERIES_CELLS
   return Math.round(Math.min(100, Math.max(0, pct)));
 }
 
-export function appendVoltage(list: readonly number[], v: number, cap = RECENT_VOLTAGES_CAP) {
-  return [...list, v].slice(-cap);
+export interface Readings {
+  volts: number[];
+  /** Server time of each reading, ms; same length as volts. */
+  times: number[];
+}
+
+/**
+ * Adds a reading and keeps only the last CHARGING_WINDOW_S. A history without
+ * matching times (stored before 2026-12-03) is dropped, so `fresh` tells the
+ * caller not to trust the previous charging status.
+ */
+export function appendReading(
+  prev: Readings,
+  v: number,
+  nowMs: number,
+  cap = RECENT_VOLTAGES_CAP,
+): Readings & { fresh: boolean } {
+  const valid = prev.times.length === prev.volts.length && prev.volts.length > 0;
+  const from = nowMs - CHARGING_WINDOW_S * 1000;
+  const keep = valid ? prev.times.map((t, i) => [t, prev.volts[i]!] as const).filter(([t]) => t >= from) : [];
+  const all = [...keep, [nowMs, v] as const].slice(-cap);
+  return { times: all.map(([t]) => t), volts: all.map(([, x]) => x), fresh: keep.length === 0 };
 }
 
 /** The middle value: one dipped or spiked reading cannot move it. */
@@ -38,24 +60,29 @@ export function smoothedVoltage(
 }
 
 /**
- * Newest vs oldest CHARGING_TREND_SAMPLES medians of recentVoltages (about
- * 7.5 min each, up to 30 min apart). Medians, so a single dip leaving the
- * window no longer looks like the voltage rising.
+ * Medians of the older and newer half of the last 30 min of readings (medians,
+ * so a single dip cannot fake a trend). A rise means Charging and a fall
+ * Discharging. Charging is then held while the voltage does not fall, because a
+ * pack charging slowly in the flat middle of its curve barely rises; Full is a
+ * flat voltage at the full level. Too short a history keeps the previous status.
  */
 export function chargingTrend(
-  recent: readonly number[],
+  r: Readings,
+  prev: ChargingStatus | null = null,
   cells = BATTERY_SERIES_CELLS,
 ): ChargingStatus {
-  const n = Math.min(CHARGING_TREND_SAMPLES, Math.floor(recent.length / 2));
-  if (n < 1) return "Steady";
-  const older = median(recent.slice(0, n));
-  const newer = median(recent.slice(-n));
-  const threshold = CHARGING_RISE_PER_CELL_V * cells;
-  // Compare with a small tolerance so float noise at the threshold counts as reaching it.
+  const n = r.volts.length;
+  const span = n > 0 ? r.times[n - 1]! - r.times[0]! : 0;
+  if (n < 6 || span < CHARGING_MIN_SPAN_S * 1000) return prev ?? "Steady";
+  const k = Math.floor(n / 2);
+  const older = median(r.volts.slice(0, k));
+  const newer = median(r.volts.slice(-k));
   const delta = newer - older;
-  const eps = 1e-9;
-  if (delta >= threshold - eps) return "Charging";
-  if (delta <= -threshold + eps) return "Discharging";
-  if (newer >= CHARGING_FULL_PER_CELL_V * cells) return "Full";
-  return "Steady";
+  const eps = 1e-9; // float noise at a threshold counts as reaching it
+  const full = newer >= CHARGING_FULL_PER_CELL_V * cells - eps;
+  if (delta >= CHARGING_RISE_PER_CELL_V * cells - eps) return "Charging";
+  if (delta <= -CHARGING_RISE_PER_CELL_V * cells + eps) return "Discharging";
+  const charging = prev === "Charging" || prev === "Full";
+  if (charging && delta > -CHARGING_HOLD_FALL_PER_CELL_V * cells) return full ? "Full" : "Charging";
+  return full ? "Full" : "Steady";
 }

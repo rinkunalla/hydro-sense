@@ -12,6 +12,7 @@ const state = (o: Partial<State> = {}): State => ({
   lowFlowCutoff: 0.2,
   normalFlowCutoff: 2,
   recentVoltages: [],
+  recentVoltageTimes: [],
   lastSampleAt: NOW - 60 * S,
   gpsLat: 16.04,
   gpsLng: 120.33,

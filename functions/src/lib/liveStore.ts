@@ -47,6 +47,9 @@ export function toState(raw: Raw): State & { known: boolean } {
     recentVoltages: Array.isArray(r.recentVoltages)
       ? (r.recentVoltages as unknown[]).filter((v): v is number => typeof v === "number")
       : [],
+    recentVoltageTimes: Array.isArray(r.recentVoltageTimes)
+      ? (r.recentVoltageTimes as unknown[]).filter((v): v is number => typeof v === "number")
+      : [],
     lastSampleAt: num(r.lastSampleAt),
     gpsLat: num(r.gpsLat),
     gpsLng: num(r.gpsLng),

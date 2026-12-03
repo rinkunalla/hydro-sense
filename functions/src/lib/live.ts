@@ -2,7 +2,7 @@
 // /state patch, which problem records to open or close, and whether Firestore
 // needs a flow sample or a GPS update. deviceIngest applies the result.
 import { ABNORMAL_CONFIRM_S, BATTERY_REARM_PERCENT, FLOW_LOG_SAMPLE_S, LOW_BATTERY_PERCENT } from "../config";
-import { appendVoltage, batteryPercent, chargingTrend, smoothedVoltage, type ChargingStatus } from "./battery";
+import { appendReading, batteryPercent, chargingTrend, smoothedVoltage, type ChargingStatus } from "./battery";
 import { nextAbnormalSince, sampleDue } from "./decisions";
 import type { FlowStatus, IngestPayload } from "./payload";
 import type { SensorType } from "../config";
@@ -32,6 +32,8 @@ export interface State {
   lowFlowCutoff: number;
   normalFlowCutoff: number;
   recentVoltages: number[];
+  /** Server time of each of recentVoltages, ms. */
+  recentVoltageTimes: number[];
   lastSampleAt: number | null;
   gpsLat: number | null;
   gpsLng: number | null;
@@ -52,7 +54,7 @@ export type ProblemOp =
 export interface UploadResult {
   live: Live;
   /** Fields of /state to overwrite (open problem IDs are set by the caller). */
-  state: Pick<State, "recentVoltages" | "lastSampleAt" | "gpsLat" | "gpsLng">;
+  state: Pick<State, "recentVoltages" | "recentVoltageTimes" | "lastSampleAt" | "gpsLat" | "gpsLng">;
   problems: ProblemOp[];
   sample: boolean;
   gpsMoved: boolean;
@@ -120,13 +122,15 @@ export function applyUpload(
   }
 
   // Battery: open below LOW_BATTERY_PERCENT, close above BATTERY_REARM_PERCENT (as the alert).
-  let recent = state.recentVoltages;
+  let readings = { volts: state.recentVoltages, times: state.recentVoltageTimes };
   let pct: number | null = null;
   let charging: ChargingStatus | null = prev.chargingStatus;
   if (p.batteryVoltage !== null) {
-    recent = appendVoltage(recent, p.batteryVoltage);
-    pct = batteryPercent(smoothedVoltage(recent));
-    charging = chargingTrend(recent);
+    const next = appendReading(readings, p.batteryVoltage, nowMs);
+    readings = { volts: next.volts, times: next.times };
+    pct = batteryPercent(smoothedVoltage(readings.volts));
+    // A fresh history (device was off) must not inherit an old Charging.
+    charging = chargingTrend(readings, next.fresh ? null : prev.chargingStatus);
     if (pct < LOW_BATTERY_PERCENT && !state.open.battery_low) {
       problems.push({ op: "open", type: "battery_low", startedAt: nowMs });
     } else if (pct > BATTERY_REARM_PERCENT && state.open.battery_low) {
@@ -158,7 +162,8 @@ export function applyUpload(
       heartbeatS: p.heartbeatS,
     },
     state: {
-      recentVoltages: recent,
+      recentVoltages: readings.volts,
+      recentVoltageTimes: readings.times,
       lastSampleAt: sample ? nowMs : state.lastSampleAt,
       gpsLat: gpsMoved ? p.lat : state.gpsLat,
       gpsLng: gpsMoved ? p.lng : state.gpsLng,

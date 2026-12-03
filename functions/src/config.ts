@@ -24,22 +24,30 @@ export const HEARTBEAT_REPORTED_MAX_S = 120;
 // The offline alert goes as soon as the device counts as Offline: 60 s with
 // nothing from it. The once-a-minute monitor makes that 1 to 2 min.
 export const OFFLINE_ALERT_AFTER_S = 40;
-// 30 min of readings at the 30 s heartbeat.
-export const RECENT_VOLTAGES_CAP = 60;
+// Battery readings kept with their times: only the last CHARGING_WINDOW_S, so a
+// device that was off starts a fresh history (2026-12-03). The cap bounds the size.
+export const RECENT_VOLTAGES_CAP = 120;
+export const CHARGING_WINDOW_S = 1800;
 export const BATTERY_SERIES_CELLS = 2;
 export const BATTERY_CELL_EMPTY_V = 3.3;
 export const BATTERY_CELL_SPAN_V = 0.9;
 export const LOW_BATTERY_PERCENT = 20;
 export const BATTERY_REARM_PERCENT = 30;
-export const CHARGING_TREND_SAMPLES = 15;
 /** batteryPercent is the MEDIAN of the newest readings: the ESP32's
  * battery reading dips now and then (7.63 V among 8.05 V readings, likely
  * taken while Wi-Fi transmits), and an average let one dip move the percent
  * and fake a "Charging" trend when it left the window. */
 export const BATTERY_SMOOTH_SAMPLES = 9;
-/** Rise between the medians of the oldest and newest CHARGING_TREND_SAMPLES. */
-export const CHARGING_RISE_PER_CELL_V = 0.03;
-export const CHARGING_FULL_PER_CELL_V = 4.15;
+/** The trend needs readings spanning at least this long. */
+export const CHARGING_MIN_SPAN_S = 300;
+/** Rise (or fall) between the medians of the older and newer half of the window. */
+export const CHARGING_RISE_PER_CELL_V = 0.02;
+/** Once Charging, it stays Charging until the voltage falls at least this much: slow
+ * charging in the flat middle of the curve no longer drops back to Steady. */
+export const CHARGING_HOLD_FALL_PER_CELL_V = 0.01;
+/** Full at or above this per cell while flat. 4.10 because a charged pack read
+ * 8.19 to 8.20 V on the device under load; confirm with a multimeter on site. */
+export const CHARGING_FULL_PER_CELL_V = 4.1;
 
 // Flow sensors (D69). Each device has one; the server sends its pulse factor,
 // window and starter cutoffs in every reply (firmware 0.4.0 uses them).
